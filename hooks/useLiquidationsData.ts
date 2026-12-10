@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { GeneralizedLiquidation } from "@/types";
 
 type Props = {
@@ -17,30 +17,6 @@ export function useLiquidationsData({
   const [data, setData] = useState<GeneralizedLiquidation[]>(initialItems);
   const isFetchingRef = useRef(false);
 
-  // GraphQL query for fetching data
-  const query = useMemo(
-    () => `
-    query RecentLiquidations($limit: Int!) {
-      GeneralizedLiquidation(limit: $limit, order_by: { timestamp: desc }) {
-        id
-        chainId
-        timestamp
-        protocol
-        borrower { borrower }
-        liquidator { liquidator }
-        txHash
-        collateralAsset
-        debtAsset
-        repaidAssets
-        repaidAssetsUSD
-        seizedAssets
-        seizedAssetsUSD
-      }
-    }
-  `,
-    []
-  );
-
   // Polling effect
   useEffect(() => {
     let aborted = false;
@@ -49,12 +25,7 @@ export function useLiquidationsData({
       if (isFetchingRef.current) return;
       isFetchingRef.current = true;
       try {
-        const res = await fetch("/api/graphql", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ query, variables: { limit } }),
-          cache: "no-store",
-        });
+        const res = await fetch(`/api/liquidations?limit=${limit}`);
         if (!res.ok) return;
         const json = await res.json();
         const raw = (json.data?.GeneralizedLiquidation ?? []) as unknown[];
@@ -106,7 +77,7 @@ export function useLiquidationsData({
       aborted = true;
       clearInterval(intervalId);
     };
-  }, [limit, pollMs, query]);
+  }, [limit, pollMs]);
 
   return { data };
 }
