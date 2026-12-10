@@ -1,5 +1,17 @@
 import { NextResponse, type NextRequest } from "next/server";
+import {
+  clientAddress,
+  createRateLimiter,
+  tooManyRequests,
+} from "@/lib/rate-limit";
+
 export const dynamic = "force-dynamic";
+
+// The download button asks for the latest 1,000 rows; nothing larger is served.
+const MAX_EXPORT_ROWS = 1000;
+
+// Exports are heavy upstream reads: allow a few in a burst, then one a minute.
+const rateLimit = createRateLimiter(5, 1 / 60);
 
 const INDEXER_URL =
   process.env.INDEXER_URL ||
@@ -71,12 +83,18 @@ function toCsv(rows: GeneralizedLiquidation[]): string {
 }
 
 export async function GET(req: NextRequest) {
+  const decision = rateLimit(clientAddress(req));
+  if (!decision.ok) return tooManyRequests(decision.retryAfterSeconds);
+
   try {
     const { searchParams } = new URL(req.url);
-    const requestedLimit = Number(searchParams.get("limit") ?? 1000);
+    const requestedLimit = Number(searchParams.get("limit") ?? MAX_EXPORT_ROWS);
     const limit = Math.max(
       1,
-      Math.min(10000, Number.isFinite(requestedLimit) ? requestedLimit : 1000)
+      Math.min(
+        MAX_EXPORT_ROWS,
+        Number.isFinite(requestedLimit) ? Math.floor(requestedLimit) : MAX_EXPORT_ROWS
+      )
     );
 
     const query = `
@@ -148,7 +166,7 @@ export async function GET(req: NextRequest) {
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
         "Content-Disposition": `attachment; filename="liqo_recent_${limit}.csv"`,
-        "Cache-Control": "no-store, max-age=0",
+        "Cache-Control": "public, max-age=0, s-maxage=60",
       },
     });
   } catch {
